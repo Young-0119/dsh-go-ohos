@@ -262,6 +262,12 @@ class RelayTransport implements LeaseAwareTransport {
   /// `hello.ack.webrtcFallbackTimeoutMs`, when the Server sets one.
   Duration? get webrtcFallbackTimeout => _webrtcFallbackMs == null ? null : Duration(milliseconds: _webrtcFallbackMs!);
 
+  /// The Relay node data socket opens a second WebSocket to the assigned node
+  /// and waits for its `relay.ready`. The Server keeps that tunnel alive for
+  /// 15s, so giving up earlier here tears down connections the Server would
+  /// still have accepted.
+  static const Duration _relayAttachTimeout = Duration(seconds: 20);
+
   /// Receives this connection's `signal.answer`, `signal.ice` and
   /// `transport.selected` frames (WebRTC negotiation).
   void Function(ControlFrame frame)? onSignal;
@@ -569,7 +575,7 @@ class RelayTransport implements LeaseAwareTransport {
       _relayEpoch = asInt(assignment['relayEpoch']);
       unawaited(_attach(Uri.parse(assignment['relayEndpoint']! as String), assignment['relayTicket']! as String));
       try {
-        await ready.future.timeout(_timeout);
+        await ready.future.timeout(_relayAttachTimeout);
       } on TimeoutException {
         _fail(const RemoteTransportClosed('CONNECTION_FAILED', 'Relay data attach timed out.'));
         throw const RemoteTransportException('CONNECTION_FAILED', 'Relay data attach timed out.');
