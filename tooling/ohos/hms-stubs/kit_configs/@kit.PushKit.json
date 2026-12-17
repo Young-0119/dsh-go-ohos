@@ -1,0 +1,12 @@
+{
+  "symbols": {
+    "pushService": {
+      "source": "@hms.core.push.pushService.d.ts",
+      "bindings": "default"
+    },
+    "pushCommon": {
+      "source": "@hms.core.push.pushCommon.d.ts",
+      "bindings": "default"
+    }
+  }
+}
