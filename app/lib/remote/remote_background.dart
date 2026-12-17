@@ -84,6 +84,7 @@ final remoteBackgroundProvider = Provider.autoDispose<void>((ref) {
   }
 
   var active = false;
+  HostRef? armedHost;
   HostLink? boundLink;
   StreamSubscription<DshClient>? linkClients;
   DshClient? boundClient;
@@ -183,8 +184,14 @@ final remoteBackgroundProvider = Provider.autoDispose<void>((ref) {
   ref.listen(_remotePhaseProvider, (previous, next) {
     final (host, phase) = next;
     // Keep protection through recovery on the same host, not through an initial dial.
-    final armed =
-        phase == HostLinkPhase.connected || phase == HostLinkPhase.reconnecting && active && previous?.$1 == host;
+    final sameHost = previous?.$1 == host;
+    final linked =
+        phase == HostLinkPhase.connected || phase == HostLinkPhase.reconnecting && active && sameHost;
+    // HarmonyOS suspends a backgrounded app whose keep-alive task ended, and a
+    // suspended app runs no reconnect timer: on HarmonyOS the protection has to
+    // outlive the link, or a dropped link never comes back on its own.
+    final armed = linked || (os == 'ohos' && armedHost == host && !host.isLocal);
+    armedHost = armed && !host.isLocal ? host : null;
     if (active != armed) {
       active = armed;
       if (!active && os == 'android') syncClient();

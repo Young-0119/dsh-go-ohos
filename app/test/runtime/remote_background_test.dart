@@ -233,6 +233,50 @@ void main() {
     expect(calls.sublist(calls.length - 2), ['setRemoteWorkActive:false', 'setRemoteActive:false']);
   });
 
+  test('HarmonyOS keeps the background protection while the link fails, until the host changes', () async {
+    SharedPreferences.setMockInitialValues({ActiveHostController.prefsKey: _host.encode()});
+    final signals = <bool>[];
+    final messenger = TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger;
+    messenger.setMockMethodCallHandler(_channel, (call) async {
+      if (call.method == 'setRemoteActive') signals.add(call.arguments as bool);
+      return null;
+    });
+    addTearDown(() => messenger.setMockMethodCallHandler(_channel, null));
+    final statuses = StreamController<HostLinkStatus>();
+    addTearDown(statuses.close);
+    final container = ProviderContainer(
+      overrides: [
+        operatingSystemProvider.overrideWithValue('ohos'),
+        hostLinkStatusProvider(_host).overrideWith((ref) => statuses.stream),
+      ],
+    );
+    addTearDown(container.dispose);
+    container.listen(remoteBackgroundProvider, (_, _) {});
+    await container.read(activeHostProvider.notifier).ready;
+
+    Future<void> phase(HostLinkPhase phase) async {
+      statuses.add(HostLinkStatus(phase));
+      await Future<void>.delayed(Duration.zero);
+      await container.pump();
+    }
+
+    await phase(HostLinkPhase.reconnecting);
+    expect(signals, isEmpty);
+    await phase(HostLinkPhase.connected);
+    expect(signals, [true]);
+    // A failed link still needs the keep-alive: without it the OS suspends the
+    // app, and a suspended app never runs the reconnect that would fix it.
+    await phase(HostLinkPhase.failed);
+    expect(signals, [true]);
+    await phase(HostLinkPhase.idle);
+    expect(signals, [true]);
+
+    // Leaving the remote host releases it.
+    container.read(activeHostProvider.notifier).select(HostRef.local);
+    await container.pump();
+    expect(signals, [true, false]);
+  });
+
   test('ignores a stale snapshot from before a Remote -> Local -> Remote rebind of the same client', () async {
     final previousOverrides = HttpOverrides.current;
     HttpOverrides.global = null;

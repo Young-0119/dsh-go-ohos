@@ -39,8 +39,13 @@ export default class RemoteBackgroundPlugin implements FlutterPlugin, MethodCall
     const enabled = call.args === true;
     if (call.method === 'setRemoteActive') this.active = enabled;
     else this.audioEnabled = enabled;
-    if (this.active && this.audioEnabled) this.prepareAudio();
-    else {
+    if (this.active && this.audioEnabled) {
+      // A link that arms while the app is already backgrounded still needs the
+      // continuous task: without it the OS freezes the app and the link can
+      // never recover.
+      if (this.background) this.startAudio();
+      else this.prepareAudio();
+    } else {
       this.stopAudio();
       this.release();
     }
@@ -53,6 +58,12 @@ export default class RemoteBackgroundPlugin implements FlutterPlugin, MethodCall
     if (!this.active || !this.audioEnabled) return;
     // Keep the app scheduled while the audio task is being granted.
     this.requestDelay();
+    this.startAudio();
+  }
+
+  // Starts the continuous task that keeps the app scheduled in the background.
+  private startAudio(): void {
+    if (this.audioTask !== undefined) return;
     const agent = this.audioAgent ?? prepareRemoteAudioAgent(this.context);
     this.audioAgent = undefined;
     const task = new RemoteAudioTask(this.context);
